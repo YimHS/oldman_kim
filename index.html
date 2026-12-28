@@ -794,31 +794,51 @@ function show() {
     const nwBtn = el("button", "흙바닥에 내 이름 획 그리기", "back", nwBox);
     const nwStatus = el("div", "", "dialogue-reply", nwBox);
     nwStatus.style.display = "none";
+    nwInp.type = "text";
+    nwInp.inputMode = "text";
+    nwInp.autocomplete = "off";
+    nwInp.autocorrect = "off";
+    nwInp.autocapitalize = "off";
+    nwInp.spellcheck = false;
     let nwComposing = false;
-    nwInp.addEventListener("compositionstart", () => { nwComposing = true; });
+    let nwTimer = null;
+    nwInp.addEventListener("compositionstart", () => {
+      nwComposing = true;
+      if (nwTimer) clearTimeout(nwTimer);
+    });
+    nwInp.addEventListener("compositionupdate", () => { nwComposing = true; });
     nwInp.addEventListener("compositionend", () => {
       nwComposing = false;
-      const rawVal = nwInp.value;
-      const cleaned = rawVal.replace(/[^가-힣]/g, "").slice(0, 8);
-      if (rawVal !== cleaned) {
-        nwInp.value = cleaned;
-        nwStatus.style.display = "block";
-        nwStatus.innerHTML = `<div class="warn-box">띄어쓰기·숫자·특수문자·영문·자모는 제외되고 완성형 한글만 남습니다.</div>`;
-      }
+      if (nwTimer) clearTimeout(nwTimer);
+      nwTimer = setTimeout(() => sanitizeNwInput(false), 40);
     });
     const sanitizeNwInput = (force = false) => {
       if (nwComposing && !force) return;
       const rawVal = nwInp.value;
-      const cleaned = rawVal.replace(/[^가-힣]/g, "").slice(0, 8);
+      const cleaned = (rawVal || "").replace(/\s+/g, "").replace(/[^가-힣]/g, "").slice(0, 8);
       if (rawVal !== cleaned) {
         nwInp.value = cleaned;
         nwStatus.style.display = "block";
         nwStatus.innerHTML = `<div class="warn-box">띄어쓰기·숫자·특수문자·영문·자모는 제외되고 완성형 한글만 남습니다.</div>`;
       }
     };
-    nwInp.addEventListener("input", () => sanitizeNwInput(false));
+    nwInp.addEventListener("input", (e) => {
+      if (e && e.isComposing) {
+        nwComposing = true;
+        return;
+      }
+      if (nwTimer) clearTimeout(nwTimer);
+      nwTimer = setTimeout(() => sanitizeNwInput(false), 0);
+    });
+    nwInp.addEventListener("blur", () => {
+      nwComposing = false;
+      if (nwTimer) clearTimeout(nwTimer);
+      sanitizeNwInput(true);
+    });
     const drawNameTrace = (targetName) => {
-      const cleaned = (targetName || "").replace(/[^가-힣]/g, "").slice(0, 8);
+      nwComposing = false;
+      if (nwTimer) clearTimeout(nwTimer);
+      const cleaned = (targetName || "").replace(/\s+/g, "").replace(/[^가-힣]/g, "").slice(0, 8);
       nwInp.value = cleaned;
       const mod = checkInputModeration(cleaned, "name");
       if (!mod.ok) {
@@ -868,44 +888,102 @@ function show() {
 
   if (s.name) {
     const f = el("input", "", "", card);
-    f.placeholder = "완성형 한글 2~8자 (예: 돌이)"; f.maxLength = 8; f.value = name;
+    f.type = "text";
+    f.inputMode = "text";
+    f.autocomplete = "off";
+    f.autocorrect = "off";
+    f.autocapitalize = "off";
+    f.spellcheck = false;
+    f.placeholder = "완성형 한글 2~8자 (예: 돌이)";
+    f.maxLength = 12;
+    f.value = name;
     const warn = el("div", "", "", card);
     let composing = false;
-    f.addEventListener("compositionstart", () => { composing = true; });
-    f.addEventListener("compositionend", () => {
-      composing = false;
-      const rawVal = f.value;
-      const cleaned = rawVal.replace(/[^가-힣]/g, "").slice(0, 8);
-      if (rawVal !== cleaned) {
-        f.value = cleaned;
-        warn.className = "warn-box";
-        warn.textContent = "띄어쓰기·숫자·특수문자·영문·자모는 제외되고 완성형 한글만 남습니다.";
-      }
-    });
+    let sanitizeTimer = null;
+
+    const cleanNameValue = (rawVal) => {
+      return (rawVal || "")
+        .replace(/\s+/g, "")
+        .replace(/[^가-힣]/g, "")
+        .slice(0, 8);
+    };
+
+    const showNameWarn = (msg) => {
+      warn.className = "warn-box";
+      warn.textContent = msg;
+    };
+
+    const clearNameWarn = () => {
+      warn.className = "";
+      warn.textContent = "";
+    };
+
     const sanitizeNameInput = (force = false) => {
       if (composing && !force) return;
       const rawVal = f.value;
-      const cleaned = rawVal.replace(/[^가-힣]/g, "").slice(0, 8);
+      const hasDisallowed = /[\s0-9ㄱ-ㅎㅏ-ㅣ]|[^가-힣ㄱ-ㅎㅏ-ㅣ]/.test(rawVal);
+      const cleaned = cleanNameValue(rawVal);
       if (rawVal !== cleaned) {
+        const start = f.selectionStart;
         f.value = cleaned;
-        warn.className = "warn-box";
-        warn.textContent = "띄어쓰기·숫자·특수문자·영문·자모는 제외되고 완성형 한글만 남습니다.";
-      } else if (warn.className === "warn-box" && !force) {
-        warn.className = ""; warn.textContent = "";
+        if (typeof start === "number") {
+          const pos = Math.min(start, cleaned.length);
+          try { f.setSelectionRange(pos, pos); } catch (_) {}
+        }
+        showNameWarn("띄어쓰기·숫자·특수문자·영문·자모는 제외되고 완성형 한글만 남습니다.");
+      } else if (!hasDisallowed && warn.className === "warn-box" && !force) {
+        clearNameWarn();
       }
     };
-    f.addEventListener("input", () => sanitizeNameInput(false));
+
+    f.addEventListener("compositionstart", () => {
+      composing = true;
+      if (sanitizeTimer) clearTimeout(sanitizeTimer);
+    });
+    f.addEventListener("compositionupdate", () => {
+      composing = true;
+    });
+    f.addEventListener("compositionend", () => {
+      composing = false;
+      if (sanitizeTimer) clearTimeout(sanitizeTimer);
+      sanitizeTimer = setTimeout(() => sanitizeNameInput(false), 40);
+    });
+    f.addEventListener("input", (e) => {
+      if (e && e.isComposing) {
+        composing = true;
+        return;
+      }
+      if (sanitizeTimer) clearTimeout(sanitizeTimer);
+      sanitizeTimer = setTimeout(() => sanitizeNameInput(false), 0);
+    });
+    f.addEventListener("blur", () => {
+      composing = false;
+      if (sanitizeTimer) clearTimeout(sanitizeTimer);
+      sanitizeNameInput(true);
+    });
+
     const go = el("button", "이 이름으로 살아보기", "next", card);
     go.onclick = () => {
-      sanitizeNameInput(true);
+      composing = false;
+      if (sanitizeTimer) clearTimeout(sanitizeTimer);
+      const rawTrimmed = (f.value || "").trim();
+      if (!rawTrimmed) {
+        name = "돌이";
+        clearNameWarn();
+        next();
+        return;
+      }
+      const cleaned = cleanNameValue(rawTrimmed);
+      if (rawTrimmed !== cleaned) {
+        f.value = cleaned;
+      }
       const res = checkInputModeration(f.value, "name");
       if (!res.ok) {
-        warn.className = "warn-box";
-        warn.textContent = res.message;
+        showNameWarn(res.message);
         f.focus();
         return;
       }
-      warn.className = ""; warn.textContent = "";
+      clearNameWarn();
       name = res.text || "돌이";
       next();
     };
