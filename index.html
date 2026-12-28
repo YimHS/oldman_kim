@@ -795,62 +795,26 @@ function show() {
     const nwStatus = el("div", "", "dialogue-reply", nwBox);
     nwStatus.style.display = "none";
     nwInp.type = "text";
-    nwInp.inputMode = "text";
     nwInp.autocomplete = "off";
-    nwInp.autocorrect = "off";
-    nwInp.autocapitalize = "off";
-    nwInp.spellcheck = false;
-    let nwComposing = false;
-    let nwTimer = null;
-    nwInp.addEventListener("compositionstart", () => {
-      nwComposing = true;
-      if (nwTimer) clearTimeout(nwTimer);
-    });
-    nwInp.addEventListener("compositionupdate", () => { nwComposing = true; });
-    nwInp.addEventListener("compositionend", () => {
-      nwComposing = false;
-      if (nwTimer) clearTimeout(nwTimer);
-      nwTimer = setTimeout(() => sanitizeNwInput(false), 40);
-    });
-    const sanitizeNwInput = (force = false) => {
-      if (nwComposing && !force) return;
-      const rawVal = nwInp.value;
-      const cleaned = (rawVal || "").replace(/\s+/g, "").replace(/[^가-힣]/g, "").slice(0, 8);
-      if (rawVal !== cleaned) {
-        nwInp.value = cleaned;
+    const drawNameTrace = (targetName) => {
+      const raw = (targetName || "").trim();
+      if (!raw) {
+        name = playerNameText;
+        log["흙바닥 이름 쓰기"] = `덕배 · ${playerNameText}`;
         nwStatus.style.display = "block";
-        nwStatus.innerHTML = `<div class="warn-box">띄어쓰기·숫자·특수문자·영문·자모는 제외되고 완성형 한글만 남습니다.</div>`;
-      }
-    };
-    nwInp.addEventListener("input", (e) => {
-      if (e && e.isComposing) {
-        nwComposing = true;
+        nwStatus.innerHTML = `<b>흙바닥 자국:</b> ‘${ev.elderName}’ 옆에 ‘${playerNameText}’이 선명하게 남았습니다.<small>두 이름 모두 내 손으로 쓴 첫 기록</small>`;
         return;
       }
-      if (nwTimer) clearTimeout(nwTimer);
-      nwTimer = setTimeout(() => sanitizeNwInput(false), 0);
-    });
-    nwInp.addEventListener("blur", () => {
-      nwComposing = false;
-      if (nwTimer) clearTimeout(nwTimer);
-      sanitizeNwInput(true);
-    });
-    const drawNameTrace = (targetName) => {
-      nwComposing = false;
-      if (nwTimer) clearTimeout(nwTimer);
-      const cleaned = (targetName || "").replace(/\s+/g, "").replace(/[^가-힣]/g, "").slice(0, 8);
-      nwInp.value = cleaned;
-      const mod = checkInputModeration(cleaned, "name");
+      const mod = checkInputModeration(raw, "name");
       if (!mod.ok) {
         nwStatus.style.display = "block";
         nwStatus.innerHTML = `<div class="warn-box">${mod.message}</div>`;
         return;
       }
-      const finalName = mod.empty ? playerNameText : mod.text;
-      name = finalName;
-      log["흙바닥 이름 쓰기"] = `덕배 · ${finalName}`;
+      name = mod.text;
+      log["흙바닥 이름 쓰기"] = `덕배 · ${mod.text}`;
       nwStatus.style.display = "block";
-      nwStatus.innerHTML = `<b>흙바닥 자국:</b> ‘${ev.elderName}’ 옆에 ‘${finalName}’이 선명하게 남았습니다.<small>두 이름 모두 내 손으로 쓴 첫 기록</small>`;
+      nwStatus.innerHTML = `<b>흙바닥 자국:</b> ‘${ev.elderName}’ 옆에 ‘${mod.text}’이 선명하게 남았습니다.<small>두 이름 모두 내 손으로 쓴 첫 기록</small>`;
     };
     nwBtn.onclick = () => drawNameTrace(nwInp.value);
   }
@@ -889,101 +853,29 @@ function show() {
   if (s.name) {
     const f = el("input", "", "", card);
     f.type = "text";
-    f.inputMode = "text";
     f.autocomplete = "off";
-    f.autocorrect = "off";
-    f.autocapitalize = "off";
-    f.spellcheck = false;
-    f.placeholder = "완성형 한글 2~8자 (예: 돌이)";
-    f.maxLength = 12;
+    f.placeholder = "이름을 입력하세요 (예: 돌이)";
     f.value = name;
     const warn = el("div", "", "", card);
-    let composing = false;
-    let sanitizeTimer = null;
-
-    const cleanNameValue = (rawVal) => {
-      return (rawVal || "")
-        .replace(/\s+/g, "")
-        .replace(/[^가-힣]/g, "")
-        .slice(0, 8);
-    };
-
-    const showNameWarn = (msg) => {
-      warn.className = "warn-box";
-      warn.textContent = msg;
-    };
-
-    const clearNameWarn = () => {
-      warn.className = "";
-      warn.textContent = "";
-    };
-
-    const sanitizeNameInput = (force = false) => {
-      if (composing && !force) return;
-      const rawVal = f.value;
-      const hasDisallowed = /[\s0-9ㄱ-ㅎㅏ-ㅣ]|[^가-힣ㄱ-ㅎㅏ-ㅣ]/.test(rawVal);
-      const cleaned = cleanNameValue(rawVal);
-      if (rawVal !== cleaned) {
-        const start = f.selectionStart;
-        f.value = cleaned;
-        if (typeof start === "number") {
-          const pos = Math.min(start, cleaned.length);
-          try { f.setSelectionRange(pos, pos); } catch (_) {}
-        }
-        showNameWarn("띄어쓰기·숫자·특수문자·영문·자모는 제외되고 완성형 한글만 남습니다.");
-      } else if (!hasDisallowed && warn.className === "warn-box" && !force) {
-        clearNameWarn();
-      }
-    };
-
-    f.addEventListener("compositionstart", () => {
-      composing = true;
-      if (sanitizeTimer) clearTimeout(sanitizeTimer);
-    });
-    f.addEventListener("compositionupdate", () => {
-      composing = true;
-    });
-    f.addEventListener("compositionend", () => {
-      composing = false;
-      if (sanitizeTimer) clearTimeout(sanitizeTimer);
-      sanitizeTimer = setTimeout(() => sanitizeNameInput(false), 40);
-    });
-    f.addEventListener("input", (e) => {
-      if (e && e.isComposing) {
-        composing = true;
-        return;
-      }
-      if (sanitizeTimer) clearTimeout(sanitizeTimer);
-      sanitizeTimer = setTimeout(() => sanitizeNameInput(false), 0);
-    });
-    f.addEventListener("blur", () => {
-      composing = false;
-      if (sanitizeTimer) clearTimeout(sanitizeTimer);
-      sanitizeNameInput(true);
-    });
-
     const go = el("button", "이 이름으로 살아보기", "next", card);
     go.onclick = () => {
-      composing = false;
-      if (sanitizeTimer) clearTimeout(sanitizeTimer);
-      const rawTrimmed = (f.value || "").trim();
-      if (!rawTrimmed) {
+      const raw = (f.value || "").trim();
+      if (!raw) {
         name = "돌이";
-        clearNameWarn();
+        warn.className = "";
+        warn.textContent = "";
         next();
         return;
       }
-      const cleaned = cleanNameValue(rawTrimmed);
-      if (rawTrimmed !== cleaned) {
-        f.value = cleaned;
-      }
-      const res = checkInputModeration(f.value, "name");
+      const res = checkInputModeration(raw, "name");
       if (!res.ok) {
-        showNameWarn(res.message);
+        warn.className = "warn-box";
+        warn.textContent = res.message;
         f.focus();
         return;
       }
-      clearNameWarn();
+      warn.className = "";
+      warn.textContent = "";
       name = res.text || "돌이";
       next();
     };
